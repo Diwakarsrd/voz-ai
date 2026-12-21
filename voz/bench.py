@@ -2,8 +2,8 @@
 
 Provider timings are modeled (see ``ProviderTiming``), so this measures what
 VOZ controls: orchestration overhead, stage overlap, chunking, speculation and
-barge-in handling under identical provider conditions. To benchmark live
-providers, swap the mocks in ``run_conversation`` with ``factory.build_providers``.
+barge-in handling under identical provider conditions. For real providers use
+``--live``, ``--live-turns`` or ``--live-ablation`` (needs API keys).
 
 Run:
     python -m voz.bench                 # compare presets
@@ -11,6 +11,7 @@ Run:
     python -m voz.bench --json          # machine-readable output
     python -m voz.bench --live          # cold vs warm provider probe (needs keys)
     python -m voz.bench --live-turns 1  # live end-to-end run (needs keys)
+    python -m voz.bench --live-ablation # all presets, same live providers (needs keys)
 """
 
 from __future__ import annotations
@@ -385,7 +386,7 @@ async def run_live_conversation(
     *,
     frame_ms: int = 20,
     gap_ms: float = 800.0,
-    timeout_s: float = 30.0,
+    timeout_s: float = 45.0,
     warmup: bool = True,
 ) -> BenchResult:
     """Live end-to-end run with real providers from the environment.
@@ -438,6 +439,43 @@ async def run_live_conversation(
     )
 
 
+async def run_live_ablation(
+    names: Sequence[str] | None = None,
+    turns: Sequence[BenchTurn] | None = None,
+    **kwargs,
+) -> list[BenchResult]:
+    """Run several presets against the same live providers, one after another.
+
+    Every preset gets a fresh set of providers and a warm-up, so the only
+    difference between rows is VOZ's orchestration strategy.
+    """
+    names = list(names or ["naive", "streaming", "fast", "ultra"])
+    out: list[BenchResult] = []
+    for name in names:
+        out.append(await run_live_conversation(name, preset(name), turns, **kwargs))
+    return out
+
+
+def format_live_ablation(results: Sequence[BenchResult]) -> str:
+    lines = [format_table(results), ""]
+    base = next((r for r in results if r.name == "naive"), None)
+    base_p50 = ((base.summary.get("ttfa_ms") or {}).get("p50") if base else None)
+    if base_p50:
+        lines.append(f"Change vs naive TTFA p50 ({base_p50:.0f} ms):")
+        for r in results:
+            if r is base:
+                continue
+            p50 = (r.summary.get("ttfa_ms") or {}).get("p50")
+            if p50 is None:
+                continue
+            diff = p50 - base_p50
+            pct = diff / base_p50 * 100.0
+            lines.append(
+                f"  {r.name:<10} {diff:+.0f} ms ({pct:+.0f}%) -> {p50:.0f} ms"
+            )
+    return "\n".join(lines)
+
+
 def _result_to_dict(r: BenchResult) -> dict[str, Any]:
     d: dict[str, Any] = {
         "name": r.name,
@@ -456,7 +494,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         prog="python -m voz.bench",
         description="Benchmark VOZ pipeline strategies with modeled provider latencies.",
     )
-    parser.add_argument("--presets", default="naive,streaming,fast,ultra")
+    parser.add_argument("--presets", default=None, help="comma list (default: all presets)")
     parser.add_argument("--turns", type=int, default=0, help="number of scripted turns (0 = all)")
     parser.add_argument("--sequential", action="store_true")
     parser.add_argument("--sweep", action="store_true")
@@ -465,18 +503,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--live", action="store_true", help="cold vs warm provider probe with real keys")
     parser.add_argument("--live-turns", type=int, default=0, help="run a live end-to-end conversation (needs keys)")
     parser.add_argument("--preset", default="ultra", help="preset for --live-turns")
-    parser.add_argument("--no-warmup", action="store_true", help="skip provider warmup in --live-turns")
+    parser.add_argument("--live-ablation", action="store_true", help="run --presets against the same live providers (needs keys)")
+    parser.add_argument("--no-warmup", action="store_true", help="skip provider warmup in live runs")
     args = parser.parse_args(argv)
 
     turns = DEFAULT_TURNS[: args.turns] if args.turns > 0 else DEFAULT_TURNS
-    if args.live or args.live_turns > 0:
+    if args.live or args.live_turns > 0 or args.live_ablation:
         from .factory import build_providers, close_providers
 
         cfg = preset(args.preset)
 
-        async def _run_live() -> tuple[dict[str, Any] | None, BenchResult | None]:
+        async def _run_live() -> tuple[dict[str, Any] | None, list[BenchResult]]:
             probe = None
-            res = None
+            res: list[BenchResult] = []
             if args.live:
                 providers = build_providers(cfg)
                 stt, llm, tts = providers
@@ -484,13 +523,29 @@ def main(argv: Sequence[str] | None = None) -> int:
                     probe = await probe_live(llm, tts, stt)
                 finally:
                     await close_providers(providers)
-            if args.live_turns > 0:
-                res = await run_live_conversation(
-                    args.preset,
-                    cfg,
-                    turns[: args.live_turns],
+            if args.live_ablation:
+                names = [
+                    n.strip()
+                    for n in (args.presets or "naive,streaming,fast,ultra").split(",")
+                    if n.strip()
+                ]
+                for n in names:
+                    if n not in PRESETS:
+                        parser.error(f"unknown preset {n!r}; choose from {sorted(PRESETS)}")
+                res = await run_live_ablation(
+                    names,
+                    turns[: args.live_turns or 3],
                     warmup=not args.no_warmup,
                 )
+            elif args.live_turns > 0:
+                res = [
+                    await run_live_conversation(
+                        args.preset,
+                        cfg,
+                        turns[: args.live_turns],
+                        warmup=not args.no_warmup,
+                    )
+                ]
             return probe, res
 
         probe, res = asyncio.run(_run_live())
@@ -498,22 +553,31 @@ def main(argv: Sequence[str] | None = None) -> int:
             out: dict[str, Any] = {}
             if probe is not None:
                 out["probe"] = probe
-            if res is not None:
-                out["live"] = _result_to_dict(res)
+            if res:
+                out["live"] = [_result_to_dict(r) for r in res]
             print(json.dumps(out, indent=2))
         else:
             if probe is not None:
                 print(format_live_probe(probe))
-            if res is not None:
-                print(format_table([res]))
-        if res is not None and args.out:
-            Path(args.out).write_text(json.dumps([_result_to_dict(res)], indent=2), encoding="utf-8")
+            if res:
+                if args.live_ablation:
+                    print(format_live_ablation(res))
+                else:
+                    print(format_table(res))
+        if res and args.out:
+            Path(args.out).write_text(
+                json.dumps([_result_to_dict(r) for r in res], indent=2), encoding="utf-8"
+            )
         return 0
 
     if args.sweep:
         results = asyncio.run(run_sweep(turns))
     else:
-        names = [n.strip() for n in args.presets.split(",") if n.strip()]
+        names = [
+            n.strip()
+            for n in (args.presets or "naive,streaming,fast,ultra").split(",")
+            if n.strip()
+        ]
         for n in names:
             if n not in PRESETS:
                 parser.error(f"unknown preset {n!r}; choose from {sorted(PRESETS)}")

@@ -113,6 +113,41 @@ Deepgram TTS):
 
 This is a single warm turn, so treat it as a smoke result, not a distribution.
 
+### Live ablation: all presets, same live providers (`python -m voz.bench --live-ablation`)
+Each preset got fresh providers, a warm-up, and 3 live turns with the same
+`allam-2-7b` + Deepgram setup (`DEEPGRAM_REGION=in`). Raw output is in
+`assets/live_ablation.txt` and `assets/live_ablation.json`.
+
+| preset | turns | TTFA p50 | TTFA p95 | LLM TTFT | TTS TTFB | endpoint | STT final | total p50 | spec started |
+|--------|------:|---------:|---------:|---------:|---------:|---------:|----------:|----------:|-------------:|
+| naive | 3 | 744 ms | 791 ms | 137 ms | 164 ms | 281 ms | 67 ms | 3552 ms | 0 |
+| streaming | 3 | 689 ms | 712 ms | 151 ms | 164 ms | 280 ms | 66 ms | 2117 ms | 0 |
+| fast | 3 | 938 ms | 942 ms | 157 ms | 184 ms | 281 ms | 270 ms | 2851 ms | 0 |
+| ultra | 2 | 709 ms | 763 ms | 98 ms | 155 ms | 279 ms | 67 ms | 2290 ms | 1 (100% accepted) |
+
+What this shows, honestly:
+* **No clear TTFA win from the presets in live cloud runs.** All rows sit in
+the 689-938 ms range set by endpoint (280 ms) + Deepgram finalize (~70-270 ms)
++ LLM TTFT (~140 ms) + TTS TTFB (~160 ms). The `fast` row is slower because its
+second turn had a 270 ms STT finalize; single 3-turn samples are noisy. An
+earlier run gave 678 / 690 / 682 / 617 ms for naive / streaming / fast / ultra,
+and a standalone `ultra` rerun gave 707.7 ms over 3 turns. Another full run hit
+a 45 s turn timeout, so live numbers vary run to run.
+* **Speculation almost never fires with Deepgram.** `ultra` started speculative
+generation on 1 of 24 live turns across our runs (0 of 10 in the first full
+ablation, 0 of 3 in the standalone `ultra` rerun, 1 of 11 in the saved run).
+A probe of Deepgram streaming STT
+on "What's the weather in Mumbai today?" showed only two partials:
+"What's the weather" at 1574 ms into the audio, then the full text at 3094 ms,
+only 24 ms before the final at 3126 ms. The pipeline only speculates on a
+repeated partial or one ending in punctuation, so it waits for the final.
+* **Chunked/parallel TTS cuts total turn time**, not TTFA, in these runs.
+
+So the mock benchmark isolates VOZ's scheduling gain under modeled providers
+(stable partials, fixed TTFB). With live Deepgram + Groq, provider latency and
+endpointing dominate, and the speculative edge is small unless the STT emits
+stable partials earlier or the endpoint silence is longer.
+
 ### Mock vs live side by side
 
 | setup                              | TTFA p50 | LLM TTFT | TTS TTFB | STT final |
@@ -121,9 +156,11 @@ This is a single warm turn, so treat it as a smoke result, not a distribution.
 | live cloud, first run (3 turns)    | 6108 ms  | 1919 ms  | 3274 ms  | 558 ms    |
 | live cloud, pooled + `in` region, 1 warm turn | 693 ms | 148 ms | 156 ms  | 104 ms    |
 
-The mock row proves VOZ's own overhead is ~368 ms. The live rows show
-provider TTFB and network setup dominate real latency, and that connection
-reuse + regional endpoints bring the live path under 1 s.
+The mock row shows VOZ's orchestration overhead under modeled provider
+timings (368 ms). The live rows show that provider TTFB and network setup
+dominate real latency. Connection reuse and the regional endpoint bring the
+live path under 1 s, but the live ablation above does not show a reliable
+TTFA gain from speculation with Deepgram's sparse partials.
 
 ## Fully local benchmark (zero cloud keys)
 
@@ -144,6 +181,7 @@ python -m pytest -q                 # 31 tests
 python -m voz.bench                 # compare presets
 python -m voz.bench --live          # cold vs warm provider probe (needs keys)
 python -m voz.bench --live-turns 1  # live end-to-end run (needs keys)
+python -m voz.bench --live-ablation # all presets, same live providers (needs keys)
 python -m voz.server                # http://127.0.0.1:8765
 ```
 
