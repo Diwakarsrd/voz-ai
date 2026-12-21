@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "voz"
+version = "0.1.0"
+description = "Low-latency streaming voice AI pipeline"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",
+    "fastapi",
+    "uvicorn",
+    "websockets",
+    "httpx",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["voz*"]
+
+[tool.setuptools.package-data]
+voz = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

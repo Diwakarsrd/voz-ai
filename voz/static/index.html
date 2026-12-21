@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VOZ · low-latency voice AI</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; margin: 0; }
+  main { max-width: 820px; margin: 0 auto; padding: 24px 18px 48px; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  p.sub { margin: 0 0 18px; opacity: .72; font-size: 14px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+  button, select { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #8886; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  #status { font-weight: 600; }
+  #latency { font-variant-numeric: tabular-nums; font-size: 14px; min-height: 20px; margin-bottom: 10px; }
+  #transcript { font-size: 17px; min-height: 26px; margin-bottom: 10px; }
+  #log { white-space: pre-wrap; font-family: ui-monospace, Consolas, monospace; font-size: 13px; background: #8881; border-radius: 8px; padding: 12px; min-height: 180px; max-height: 360px; overflow: auto; }
+</style>
+</head>
+<body>
+<main>
+  <h1>VOZ · voice demo</h1>
+  <p class="sub">Speak into your mic. The assistant replies with streaming audio. Speak again to interrupt it. Use headphones to avoid echo.</p>
+  <div class="row">
+    <button id="start">Start mic</button>
+    <button id="stop" disabled>Stop</button>
+    <button id="barge" disabled>Interrupt</button>
+    <label>Preset
+      <select id="preset">
+        <option value="ultra">ultra (speculative)</option>
+        <option value="fast">fast</option>
+        <option value="streaming">streaming</option>
+        <option value="naive">naive</option>
+      </select>
+    </label>
+    <span>Status: <span id="status">idle</span></span>
+  </div>
+  <div id="latency"></div>
+  <div id="transcript"></div>
+  <div id="log"></div>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const TARGET_SR = 16000;
+const FRAME_SAMPLES = 320; // 20 ms PCM16 mono @ 16 kHz
+
+let ws = null, run = false;
+let captureCtx = null, playCtx = null, stream = null, node = null;
+let pending = new Int16Array(0);
+let playHead = 0, sources = [];
+
+function setStatus(s) { $("status").textContent = s; }
+function fmt(v) { return v == null ? "–" : Math.round(v) + " ms"; }
+function log(line) {
+  const el = $("log");
+  el.textContent = (line + "\n" + el.textContent).slice(0, 8000);
+}
+
+async function start() {
+  if (run) return;
+  $("start").disabled = true;
+  setStatus("connecting…");
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(proto + "://" + location.host + "/ws?preset=" + encodeURIComponent($("preset").value));
+  ws.binaryType = "arraybuffer";
+  ws.onopen = async () => {
+    try {
+      playCtx = playCtx || new (window.AudioContext || window.webkitAudioContext)();
+      await playCtx.resume();
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+      });
+      captureCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const src = captureCtx.createMediaStreamSource(stream);
+      node = captureCtx.createScriptProcessor(2048, 1, 1);
+      node.onaudioprocess = (e) => {
+        if (!run || !ws || ws.readyState !== 1) return;
+        const input = e.inputBuffer.getChannelData(0);
+        const ratio = captureCtx.sampleRate / TARGET_SR;
+        const outLen = Math.floor(input.length / ratio);
+        const chunk = new Int16Array(outLen);
+        for (let i = 0; i < outLen; i++) {
+          const s = input[Math.floor(i * ratio)] || 0;
+          chunk[i] = Math.max(-1, Math.min(1, s)) * 32767;
+        }
+        const merged = new Int16Array(pending.length + chunk.length);
+        merged.set(pending); merged.set(chunk, pending.length);
+        let off = 0;
+        while (merged.length - off >= FRAME_SAMPLES) {
+          const frame = merged.slice(off, off + FRAME_SAMPLES);
+          ws.send(frame.buffer);
+          off += FRAME_SAMPLES;
+        }
+        pending = merged.slice(off);
+      };
+      src.connect(node);
+      node.connect(captureCtx.destination);
+      run = true;
+      pending = new Int16Array(0);
+      setStatus("listening");
+      $("stop").disabled = false;
+      $("barge").disabled = false;
+    } catch (err) {
+      setStatus("mic error: " + (err && err.message ? err.message : err));
+      log("error: " + err);
+      stop();
+    }
+  };
+  ws.onmessage = (e) => {
+    if (e.data instanceof ArrayBuffer) { playPcm(new Int16Array(e.data)); return; }
+    try { handleEvent(JSON.parse(e.data)); } catch (_) {}
+  };
+  ws.onclose = () => { if (run) { log("(connection closed)"); } stop(); };
+  ws.onerror = () => setStatus("connection error");
+}
+
+function playPcm(int16) {
+  if (!playCtx || int16.length === 0) return;
+  const f32 = new Float32Array(int16.length);
+  for (let i = 0; i < int16.length; i++) f32[i] = int16[i] / 32768;
+  const buf = playCtx.createBuffer(1, f32.length, TARGET_SR);
+  buf.copyToChannel(f32, 0);
+  const src = playCtx.createBufferSource();
+  src.buffer = buf;
+  src.connect(playCtx.destination);
+  const now = playCtx.currentTime;
+  playHead = Math.max(playHead, now + 0.02);
+  src.start(playHead);
+  playHead += buf.duration;
+  sources.push(src);
+  src.onended = () => { sources = sources.filter((s) => s !== src); };
+}
+
+function stopPlayback() {
+  for (const s of sources) { try { s.stop(); } catch (_) {} }
+  sources = [];
+  playHead = playCtx ? playCtx.currentTime : 0;
+}
+
+function handleEvent(ev) {
+  if (ev.type === "turn_start") {
+    $("transcript").textContent = "";
+    log("— turn " + ev.turn_id);
+  } else if (ev.type === "transcript" && ev.kind === "final") {
+    $("transcript").textContent = ev.text;
+    log("you: " + ev.text);
+  } else if (ev.type === "assistant_done") {
+    log("ai: " + ev.text);
+  } else if (ev.type === "interrupted") {
+    stopPlayback();
+    log("(interrupted)");
+  } else if (ev.type === "turn_end") {
+    const m = ev.metrics;
+    if (m && m.ttfa_ms != null) {
+      $("latency").textContent =
+        "TTFA " + fmt(m.ttfa_ms) +
+        " · endpoint " + fmt(m.endpoint_wait_ms) +
+        " · STT final " + fmt(m.stt_finalize_ms) +
+        " · LLM TTFT " + fmt(m.llm_ttft_ms) +
+        " · TTS TTFB " + fmt(m.tts_ttfb_ms) +
+        " · total " + fmt(m.total_ms);
+    }
+  } else if (ev.type === "error") {
+    log("error: " + ev.message);
+  }
+}
+
+async function stop() {
+  run = false;
+  $("start").disabled = false;
+  $("stop").disabled = true;
+  $("barge").disabled = true;
+  if (node) { try { node.disconnect(); } catch (_) {} node = null; }
+  if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+  if (captureCtx) { try { await captureCtx.close(); } catch (_) {} captureCtx = null; }
+  const sock = ws;
+  ws = null;
+  if (sock) { try { sock.close(); } catch (_) {} }
+  stopPlayback();
+  setStatus("idle");
+}
+
+$("start").onclick = start;
+$("stop").onclick = stop;
+$("barge").onclick = () => {
+  stopPlayback();
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "interrupt" }));
+};
+</script>
+</body>
+</html>

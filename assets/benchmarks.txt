@@ -1,0 +1,8 @@
+config               turns TTFA p50 TTFA p95 TTFA max LLM TTFT TTS TTFB endpt STT fin total p50 spec acc spec
+-------------------------------------------------------------------------------------------------------------
+naive                    4      885      947      947      160      124   275      83       890        -    0
+streaming                4      777      842      842      156      120   277      92       891        -    0
+fast                     4      620      707      707       99      127   279      94       782        -    0
+ultra                    4      368      383      383       98      127   281      83       368     100%    4
+
+Values in ms. TTFA = end of user speech -> first assistant audio byte.
