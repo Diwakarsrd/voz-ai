@@ -1,7 +1,8 @@
 """FastAPI WebSocket server for the VOZ pipeline.
 
 Client -> server: binary PCM16 mono 16 kHz frames (20 ms = 640 bytes), and
-JSON control messages such as {"type": "interrupt"}.
+JSON control messages: {"type": "interrupt"} cancels the active reply, and
+{"type": "text", "text": "..."} starts a turn from typed text (no mic/STT).
 Server -> client: binary PCM16 audio frames, and JSON events
 (turn_start, transcript, text_delta, assistant_done, interrupted, turn_end,
 error).
@@ -119,8 +120,12 @@ def create_app() -> FastAPI:
                         cmd = json.loads(text)
                     except ValueError:
                         continue
-                    if isinstance(cmd, dict) and cmd.get("type") == "interrupt":
+                    if not isinstance(cmd, dict):
+                        continue
+                    if cmd.get("type") == "interrupt":
                         await pipeline.interrupt()
+                    elif cmd.get("type") == "text" and isinstance(cmd.get("text"), str):
+                        await pipeline.ask(cmd["text"])
 
         except WebSocketDisconnect:
             pass

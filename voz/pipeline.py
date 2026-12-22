@@ -134,6 +134,42 @@ class VoicePipeline:
         if turn is not None and not turn.done:
             await self._cancel_turn(turn)
 
+    async def ask(self, text: str) -> None:
+        """Start a turn from typed text (no speech audio and no STT).
+
+        Used by the demo page so the full LLM -> TTS -> audio path can run
+        without a microphone. Timestamps are measured from the moment the
+        text is submitted, so TTFA still means 'question to first audio'.
+        """
+        text = text.strip()
+        if self._closed or not text:
+            return
+        prev = self._active
+        if prev is not None and not prev.done and self.cfg.allow_interrupt:
+            await self._cancel_turn(prev)
+        self._turn_counter += 1
+        now = time.perf_counter()
+        turn = _Turn(self._turn_counter, now)
+        turn.metrics.t_speech_end = now
+        turn.metrics.t_endpoint = now
+        self._active = turn
+        self._turns.append(turn)
+        await self._emit(TurnStartEvent(turn_id=turn.id, t=now))
+        await self._emit(
+            SpeechEndEvent(turn_id=turn.id, t=now, speech_end_t=now)
+        )
+        turn.final_text = text
+        t_final = time.perf_counter()
+        turn.metrics.t_transcript_final = t_final
+        await self._emit(
+            TranscriptEvent(turn_id=turn.id, kind="final", text=text, t=t_final)
+        )
+        turn.confirmed.set()
+        turn.gen_task = asyncio.create_task(
+            self._run_generation(turn, text, speculative=False),
+            name=f"gen-{turn.id}",
+        )
+
     async def close(self) -> None:
         if self._closed:
             return
@@ -174,6 +210,7 @@ class VoicePipeline:
             and self.vad.in_speech
             and turn is not None
             and not turn.done
+            and turn.stt_task is not None
         ):
             turn.stt_in.put_nowait(frame.pcm)
 

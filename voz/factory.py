@@ -19,6 +19,7 @@ ELEVENLABS_VOICE_ID, CARTESIA_VOICE_ID.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 from .config import PipelineConfig
 from .providers.mock import MockLLM, MockSTT, MockTTS, ScriptUtterance
@@ -51,9 +52,32 @@ def _env(name: str, default: str | None = None) -> str | None:
     return value if value else default
 
 
+def load_dotenv(path: Path | None = None) -> None:
+    """Load KEY=VALUE lines from the project root .env when it exists.
+
+    Existing shell environment variables win, so manual overrides still work.
+    """
+    env_path = path or (Path(__file__).resolve().parent.parent / ".env")
+    try:
+        lines = env_path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and value:
+            os.environ.setdefault(key, value)
+
+
 def build_providers(cfg: PipelineConfig | None = None, *, force_mock: bool = False):
-    """Return (stt, llm, tts) chosen from the environment."""
+    """Return (stt, llm, tts) chosen from the environment (and .env)."""
     cfg = cfg or PipelineConfig()
+    if not force_mock:
+        load_dotenv()
 
     if force_mock:
         dg_key = openai_key = eleven_key = cartesia_key = None

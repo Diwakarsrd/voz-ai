@@ -14,12 +14,15 @@ the user speaks, the agent answers, and the user can interrupt at any time.
 `python -m voz.server` serves a product demo page at
 `http://127.0.0.1:8765`:
 
-- Start/stop microphone control, a running conversation transcript, and an
-  interrupt button (barge-in).
+- Start/stop microphone control, a live waveform, a streaming conversation
+  transcript, and an interrupt button (barge-in).
+- A type-a-message box, so the full LLM -> TTS -> audio path also runs without
+  a microphone (typed turns skip the microphone and STT).
 - A live latency panel: time to first audio with a colour grade (green under
   500 ms, amber under 800 ms, red above), plus the stage breakdown (end-of-
-  speech wait, speech to text, model first token, voice first byte) and the
-  session p50.
+  speech wait, speech to text, model first token, voice first byte), recent
+  turns, and the session p50. On load the page shows an example session with
+  the mock `ultra` benchmark numbers; the first real turn replaces it.
 - A mode switch to compare `ultra`, `fast`, `streaming`, and `naive` on the
   same page.
 - A clear status pill: **Live** (real STT/LLM/TTS) or **Demo mode** (mock
@@ -217,8 +220,9 @@ in that state and switches to **Live** once keys are set.
 
 ## Going live
 
-Set environment variables and restart the server (`.env.example` lists all
-of them):
+Copy `.env.example` to `.env`, fill in the keys, and restart the server. VOZ
+loads the project root `.env` automatically; shell environment variables win
+if both are set (`.env.example` lists all of them):
 
 - `DEEPGRAM_API_KEY` - streaming STT (and TTS if chosen)
 - `OPENAI_API_KEY` - streaming LLM (any OpenAI-compatible endpoint)
