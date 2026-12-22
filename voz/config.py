@@ -30,7 +30,7 @@ class PipelineConfig:
 
     # --- Overlap / speculation -------------------------------------------
     speculative_llm: bool = True    # start LLM (and TTS) on a partial transcript
-    speculative_min_chars: int = 8  # partial must be at least this long
+    speculative_min_chars: int = 4  # partial must be at least this long
     speculative_similarity: float = 0.9  # final must match partial at least this much
     speculative_tts: bool = True    # also prefetch the first TTS audio before final
     parallel_tts: int = 2           # concurrent TTS jobs (0 = one at a time)

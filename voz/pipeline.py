@@ -298,11 +298,13 @@ class VoicePipeline:
         # Only speculate on a partial that looks stable or sentence-final, so
         # we do not waste work (and risk a wrong answer) on a half word.
         stable = bool(norm) and norm == turn.last_partial_norm
-        clause_end = bool(text) and text[-1] in ",;:—–.?!।。！？…"
+        clause_end = bool(text) and text[-1] in ",;:—–.?!。。！？…"
         turn.last_partial_norm = norm
         if not (stable or clause_end):
+            print(f"VOZ partial: {text!r} stable={stable} clause_end={clause_end} -> no spec", flush=True)
             return
         turn.spec_text = text
+        print(f"VOZ partial: {text!r} stable={stable} clause_end={clause_end} -> SPEC", flush=True)
         turn.metrics.speculative = True
         turn.gen_task = asyncio.create_task(
             self._run_generation(turn, text, speculative=True),
