@@ -19,13 +19,24 @@ from typing import Any
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 
-from .config import preset
+from .config import PRESETS, preset
 from .factory import build_providers, close_providers
 from .pipeline import VoicePipeline
 from .timing import enable_high_resolution_timer
 from .types import AudioOutEvent, event_to_dict
 
 _STATIC_INDEX = Path(__file__).parent / "static" / "index.html"
+
+_PROVIDER_LABELS = {
+    "MockSTT": "mock",
+    "DeepgramSTT": "deepgram",
+    "MockLLM": "mock",
+    "OpenAICompatLLM": "openai",
+    "MockTTS": "mock",
+    "DeepgramTTS": "deepgram",
+    "ElevenLabsTTS": "elevenlabs",
+    "CartesiaTTS": "cartesia",
+}
 
 
 def create_app() -> FastAPI:
@@ -40,6 +51,31 @@ def create_app() -> FastAPI:
     @app.get("/health")
     async def health() -> dict[str, Any]:
         return {"ok": True}
+
+    @app.get("/api/info")
+    async def info() -> dict[str, Any]:
+        """Tell the demo page whether real providers are configured."""
+        cfg = preset("ultra")
+        payload: dict[str, Any] = {
+            "presets": [p for p in ("ultra", "fast", "streaming", "naive") if p in PRESETS],
+            "language": os.getenv("VOZ_STT_LANGUAGE", "en-IN"),
+            "sample_rate": cfg.sample_rate,
+        }
+        try:
+            providers = build_providers(cfg)
+        except Exception as exc:
+            payload.update({"mode": "error", "error": str(exc), "providers": {}})
+            return payload
+        try:
+            labels = {
+                stage: _PROVIDER_LABELS.get(type(p).__name__, "unknown")
+                for stage, p in zip(("stt", "llm", "tts"), providers)
+            }
+        finally:
+            await close_providers(providers)
+        mode = "live" if any(v != "mock" for v in labels.values()) else "mock"
+        payload.update({"mode": mode, "providers": labels})
+        return payload
 
     @app.get("/metrics")
     async def metrics() -> dict[str, Any]:
@@ -85,6 +121,7 @@ def create_app() -> FastAPI:
                         continue
                     if isinstance(cmd, dict) and cmd.get("type") == "interrupt":
                         await pipeline.interrupt()
+
         except WebSocketDisconnect:
             pass
         except Exception:

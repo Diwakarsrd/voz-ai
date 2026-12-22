@@ -7,6 +7,31 @@ to get as close to 500 ms as the providers allow. It is written in Python
 ships with mock providers so the whole system can be run and measured with no
 API keys.
 
+## Product demo: Indian-English voice agent
+
+The narrow use case is a fast voice agent for Indian English support calls:
+the user speaks, the agent answers, and the user can interrupt at any time.
+`python -m voz.server` serves a product demo page at
+`http://127.0.0.1:8765`:
+
+- Start/stop microphone control, a running conversation transcript, and an
+  interrupt button (barge-in).
+- A live latency panel: time to first audio with a colour grade (green under
+  500 ms, amber under 800 ms, red above), plus the stage breakdown (end-of-
+  speech wait, speech to text, model first token, voice first byte) and the
+  session p50.
+- A mode switch to compare `ultra`, `fast`, `streaming`, and `naive` on the
+  same page.
+- A clear status pill: **Live** (real STT/LLM/TTS) or **Demo mode** (mock
+  providers, scripted replies, tone audio), so nobody mistakes the offline
+  demo for the live product.
+
+The server exposes `/api/info` for that status (provider names, mode,
+language, sample rate; never keys). Copy `.env.example` to `.env`, fill in
+`DEEPGRAM_API_KEY` and `OPENAI_API_KEY`, and the same page runs live. The
+default STT language is `en-IN` and `DEEPGRAM_REGION=in` uses Deepgram's
+India endpoint.
+
 ## What is implemented
 
 - `voz/vad.py` - lightweight energy-based Voice Activity Detector and
@@ -22,8 +47,9 @@ API keys.
 - `voz/providers/` - mock providers (realistic latency model, offline) plus
   cloud adapters: OpenAI-compatible streaming LLM, Deepgram streaming STT,
   and Deepgram / ElevenLabs / Cartesia streaming TTS.
-- `voz/server.py` - FastAPI WebSocket server (binary PCM16 in/out) and a
-  browser demo page with microphone capture and streaming playback.
+- `voz/server.py` - FastAPI WebSocket server (binary PCM16 in/out), `/api/info`
+  provider status, and the browser product demo (microphone capture, streaming
+  playback, live latency meter, mock/live banner).
 - `voz/bench.py` - benchmark and tuning sweep.
 - `voz/metrics.py` - per-turn latency breakdown and percentiles.
 
@@ -177,7 +203,7 @@ machine.
 
 ```bash
 python -m pip install -r requirements.txt
-python -m pytest -q                 # 31 tests
+python -m pytest -q                 # 25 tests
 python -m voz.bench                 # compare presets
 python -m voz.bench --live          # cold vs warm provider probe (needs keys)
 python -m voz.bench --live-turns 1  # live end-to-end run (needs keys)
@@ -186,11 +212,13 @@ python -m voz.server                # http://127.0.0.1:8765
 ```
 
 The server runs fully offline with mock providers (scripted conversation,
-tone audio) until you set real API keys.
+tone audio) until you set real API keys. The demo page shows **Demo mode**
+in that state and switches to **Live** once keys are set.
 
 ## Going live
 
-Set environment variables and restart the server:
+Set environment variables and restart the server (`.env.example` lists all
+of them):
 
 - `DEEPGRAM_API_KEY` - streaming STT (and TTS if chosen)
 - `OPENAI_API_KEY` - streaming LLM (any OpenAI-compatible endpoint)

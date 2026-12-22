@@ -3,43 +3,176 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>VOZ · low-latency voice AI</title>
+<title>VOZ · sub-second voice agent for Indian English</title>
 <style>
-  :root { color-scheme: light dark; }
-  body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; margin: 0; }
-  main { max-width: 820px; margin: 0 auto; padding: 24px 18px 48px; }
-  h1 { font-size: 22px; margin: 0 0 6px; }
-  p.sub { margin: 0 0 18px; opacity: .72; font-size: 14px; }
-  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
-  button, select { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid #8886; cursor: pointer; }
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f6fa;
+    --card: #ffffff;
+    --ink: #14161f;
+    --muted: #5c6070;
+    --line: #e3e5ee;
+    --accent: #3b5bff;
+    --accent-ink: #ffffff;
+    --good: #0f9d58;
+    --warn: #c77700;
+    --bad: #d93636;
+    --you: #eef1ff;
+    --ai: #f0f2f7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d0f16;
+      --card: #151824;
+      --ink: #eef0f8;
+      --muted: #9aa0b4;
+      --line: #272c3d;
+      --accent: #6b86ff;
+      --accent-ink: #0b0e18;
+      --good: #3ddc84;
+      --warn: #ffb547;
+      --bad: #ff6b6b;
+      --you: #1e2648;
+      --ai: #1b1f2f;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.45;
+  }
+  main { max-width: 1040px; margin: 0 auto; padding: 28px 18px 56px; }
+  header { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo {
+    width: 36px; height: 36px; border-radius: 10px;
+    background: var(--accent); color: var(--accent-ink);
+    display: grid; place-items: center; font-weight: 800; font-size: 18px;
+  }
+  h1 { font-size: 21px; margin: 0; letter-spacing: -.2px; }
+  .tag { font-size: 13px; color: var(--muted); margin: 2px 0 0; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 12.5px; font-weight: 600;
+    padding: 6px 11px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--card);
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .pill.live .dot { background: var(--good); }
+  .pill.mock .dot { background: var(--warn); }
+  .pill.error .dot { background: var(--bad); }
+  .banner {
+    display: none; margin-bottom: 16px; padding: 11px 14px;
+    border-radius: 10px; border: 1px solid var(--line);
+    background: var(--card); font-size: 13.5px; color: var(--muted);
+  }
+  .banner.show { display: block; }
+  .banner strong { color: var(--ink); }
+  .banner code { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+  .grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; align-items: start; }
+  @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 14px; padding: 16px;
+  }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+  button, select {
+    font: inherit; font-size: 14px; padding: 9px 14px;
+    border-radius: 10px; border: 1px solid var(--line);
+    background: var(--card); color: var(--ink); cursor: pointer;
+  }
+  button.primary {
+    background: var(--accent); color: var(--accent-ink);
+    border-color: transparent; font-weight: 700; padding: 11px 18px;
+  }
   button:disabled { opacity: .45; cursor: default; }
-  #status { font-weight: 600; }
-  #latency { font-variant-numeric: tabular-nums; font-size: 14px; min-height: 20px; margin-bottom: 10px; }
-  #transcript { font-size: 17px; min-height: 26px; margin-bottom: 10px; }
-  #log { white-space: pre-wrap; font-family: ui-monospace, Consolas, monospace; font-size: 13px; background: #8881; border-radius: 8px; padding: 12px; min-height: 180px; max-height: 360px; overflow: auto; }
+  label.field { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 7px; }
+  .hint { font-size: 12.5px; color: var(--muted); margin: 0 0 12px; }
+  #chat { display: flex; flex-direction: column; gap: 10px; min-height: 280px; max-height: 420px; overflow-y: auto; padding-right: 4px; }
+  .empty { color: var(--muted); font-size: 14px; padding: 18px 4px; }
+  .bubble {
+    max-width: 88%; padding: 10px 13px; border-radius: 14px;
+    font-size: 15px; white-space: pre-wrap; word-wrap: break-word;
+  }
+  .bubble.you { align-self: flex-end; background: var(--you); border-bottom-right-radius: 4px; }
+  .bubble.ai { align-self: flex-start; background: var(--ai); border-bottom-left-radius: 4px; }
+  .bubble .who { display: block; font-size: 11px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }
+  .bubble.interim { opacity: .72; }
+  .ttfa-block { text-align: center; padding: 8px 0 14px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+  .ttfa-label { font-size: 12px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); font-weight: 700; }
+  .ttfa-value { font-size: 46px; font-weight: 800; letter-spacing: -1.5px; font-variant-numeric: tabular-nums; line-height: 1.15; margin-top: 4px; }
+  .ttfa-value.good { color: var(--good); }
+  .ttfa-value.warn { color: var(--warn); }
+  .ttfa-value.bad { color: var(--bad); }
+  .ttfa-sub { font-size: 12.5px; color: var(--muted); margin-top: 3px; min-height: 18px; }
+  .stages { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin-bottom: 12px; }
+  .stage { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 7px 9px; border-radius: 8px; background: var(--ai); }
+  .stage span:first-child { color: var(--muted); }
+  .stage span:last-child { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .chip { font-size: 11.5px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 3px 8px; }
+  .foot { font-size: 12px; color: var(--muted); }
+  .error { color: var(--bad); font-size: 13px; margin-top: 8px; min-height: 18px; }
 </style>
 </head>
 <body>
 <main>
-  <h1>VOZ · voice demo</h1>
-  <p class="sub">Speak into your mic. The assistant replies with streaming audio. Speak again to interrupt it. Use headphones to avoid echo.</p>
-  <div class="row">
-    <button id="start">Start mic</button>
-    <button id="stop" disabled>Stop</button>
-    <button id="barge" disabled>Interrupt</button>
-    <label>Preset
-      <select id="preset">
-        <option value="ultra">ultra (speculative)</option>
-        <option value="fast">fast</option>
-        <option value="streaming">streaming</option>
-        <option value="naive">naive</option>
-      </select>
-    </label>
-    <span>Status: <span id="status">idle</span></span>
+  <header>
+    <div class="brand">
+      <div class="logo">V</div>
+      <div>
+        <h1>VOZ</h1>
+        <p class="tag">Sub-second voice agent for Indian English</p>
+      </div>
+    </div>
+    <span id="modePill" class="pill"><span class="dot"></span><span id="modeText">checking…</span></span>
+  </header>
+
+  <div id="banner" class="banner"></div>
+
+  <div class="grid">
+    <section class="card">
+      <div class="controls">
+        <button id="start" class="primary">Start talking</button>
+        <button id="stop" disabled>Stop</button>
+        <button id="barge" disabled>Interrupt</button>
+        <label class="field">Mode
+          <select id="preset">
+            <option value="ultra">ultra · best latency</option>
+            <option value="fast">fast</option>
+            <option value="streaming">streaming</option>
+            <option value="naive">naive · baseline</option>
+          </select>
+        </label>
+      </div>
+      <p class="hint">Use headphones to avoid echo. Speak a question, then speak again at any time to interrupt the agent.</p>
+      <div id="chat"><div class="empty">Your conversation will appear here.</div></div>
+      <div id="error" class="error"></div>
+    </section>
+
+    <aside class="card">
+      <div class="ttfa-block">
+        <div class="ttfa-label">Time to first audio</div>
+        <div id="ttfa" class="ttfa-value">–</div>
+        <div id="ttfaSub" class="ttfa-sub">End of your speech to the agent's first word.</div>
+      </div>
+      <div class="stages">
+        <div class="stage"><span>End of speech wait</span><span id="sEndpoint">–</span></div>
+        <div class="stage"><span>Speech to text</span><span id="sStt">–</span></div>
+        <div class="stage"><span>Model first token</span><span id="sLlm">–</span></div>
+        <div class="stage"><span>Voice first byte</span><span id="sTts">–</span></div>
+      </div>
+      <div class="chips">
+        <span class="chip" id="cTurns">turns: 0</span>
+        <span class="chip" id="cP50">p50: –</span>
+        <span class="chip" id="cSpec">speculation: off</span>
+      </div>
+      <div class="foot">Green: under 500 ms · Amber: under 800 ms · Red: over 800 ms. Values come from the live pipeline events for each turn.</div>
+    </aside>
   </div>
-  <div id="latency"></div>
-  <div id="transcript"></div>
-  <div id="log"></div>
 </main>
 <script>
 "use strict";
@@ -51,18 +184,74 @@ let ws = null, run = false;
 let captureCtx = null, playCtx = null, stream = null, node = null;
 let pending = new Int16Array(0);
 let playHead = 0, sources = [];
+let userBubble = null, lastReply = "", ttfas = [], turns = 0, specStarted = 0;
 
-function setStatus(s) { $("status").textContent = s; }
+function setStatusTo(text) { $("modeText").textContent = text; }
+
+function setError(msg) { $("error").textContent = msg || ""; }
+
 function fmt(v) { return v == null ? "–" : Math.round(v) + " ms"; }
-function log(line) {
-  const el = $("log");
-  el.textContent = (line + "\n" + el.textContent).slice(0, 8000);
+
+function scrollChat() { $("chat").scrollTop = $("chat").scrollHeight; }
+
+function addBubble(role, text, interim) {
+  const empty = $("chat").querySelector(".empty");
+  if (empty) empty.remove();
+  const el = document.createElement("div");
+  el.className = "bubble " + role + (interim ? " interim" : "");
+  const who = document.createElement("span");
+  who.className = "who";
+  who.textContent = role === "you" ? "You" : "VOZ";
+  const body = document.createElement("span");
+  body.textContent = text;
+  el.appendChild(who);
+  el.appendChild(body);
+  $("chat").appendChild(el);
+  scrollChat();
+  return { el, body };
+}
+
+async function loadInfo() {
+  const pill = $("modePill");
+  try {
+    const res = await fetch("/api/info");
+    const info = await res.json();
+    const p = info.providers || {};
+    if (info.mode === "live") {
+      pill.className = "pill live";
+      setStatusTo("Live · " + [p.stt, p.llm, p.tts].filter(Boolean).join(" + "));
+    } else if (info.mode === "mock") {
+      pill.className = "pill mock";
+      setStatusTo("Demo mode · mock providers");
+    } else {
+      pill.className = "pill error";
+      setStatusTo("Provider config error");
+      setError(info.error || "Could not build providers.");
+    }
+    const banner = $("banner");
+    if (info.mode === "mock") {
+      banner.className = "banner show";
+      banner.innerHTML =
+        "<strong>This is offline demo mode.</strong> Replies are scripted and audio is a test tone. " +
+        "To go live with real speech, set <code>DEEPGRAM_API_KEY</code> and <code>OPENAI_API_KEY</code> " +
+        "(see <code>.env.example</code>) and restart the server.";
+    } else if (info.mode === "error") {
+      banner.className = "banner show";
+      banner.innerHTML = "<strong>Provider error.</strong> " + (info.error || "");
+    }
+    $("cSpec").textContent = "speculation: " + (info.presets && info.presets.length ? "on in ultra" : "off");
+    if (info.language) $("cSpec").textContent += " · " + info.language;
+  } catch (_) {
+    pill.className = "pill error";
+    setStatusTo("Server not reachable");
+  }
 }
 
 async function start() {
   if (run) return;
   $("start").disabled = true;
-  setStatus("connecting…");
+  setError("");
+  setStatusTo("connecting…");
   const proto = location.protocol === "https:" ? "wss" : "ws";
   ws = new WebSocket(proto + "://" + location.host + "/ws?preset=" + encodeURIComponent($("preset").value));
   ws.binaryType = "arraybuffer";
@@ -100,12 +289,11 @@ async function start() {
       node.connect(captureCtx.destination);
       run = true;
       pending = new Int16Array(0);
-      setStatus("listening");
       $("stop").disabled = false;
       $("barge").disabled = false;
+      refreshModeLabel();
     } catch (err) {
-      setStatus("mic error: " + (err && err.message ? err.message : err));
-      log("error: " + err);
+      setError("Microphone error: " + (err && err.message ? err.message : err));
       stop();
     }
   };
@@ -113,8 +301,17 @@ async function start() {
     if (e.data instanceof ArrayBuffer) { playPcm(new Int16Array(e.data)); return; }
     try { handleEvent(JSON.parse(e.data)); } catch (_) {}
   };
-  ws.onclose = () => { if (run) { log("(connection closed)"); } stop(); };
-  ws.onerror = () => setStatus("connection error");
+  ws.onclose = () => { stop(); };
+  ws.onerror = () => setError("Connection error. Is the server running?");
+}
+
+let modeBase = "";
+function refreshModeLabel() {
+  if (!modeBase) modeBase = $("modeText").textContent.replace(/ · (listening|speaking|thinking|connecting…)$/, "");
+  const pill = $("modePill");
+  const base = modeBase;
+  $("modeText").textContent = base + " · listening";
+  pill.dataset.base = base;
 }
 
 function playPcm(int16) {
@@ -142,30 +339,71 @@ function stopPlayback() {
 
 function handleEvent(ev) {
   if (ev.type === "turn_start") {
-    $("transcript").textContent = "";
-    log("— turn " + ev.turn_id);
-  } else if (ev.type === "transcript" && ev.kind === "final") {
-    $("transcript").textContent = ev.text;
-    log("you: " + ev.text);
+    userBubble = null;
+    lastReply = "";
+    turns += 1;
+    $("cTurns").textContent = "turns: " + turns;
+    setError("");
+  } else if (ev.type === "transcript") {
+    if (ev.kind === "partial") {
+      if (!userBubble) userBubble = addBubble("you", ev.text, true);
+      else { userBubble.body.textContent = ev.text; scrollChat(); }
+    } else if (ev.kind === "final") {
+      if (!ev.text) return;
+      if (!userBubble) userBubble = addBubble("you", ev.text, false);
+      else { userBubble.body.textContent = ev.text; userBubble.el.classList.remove("interim"); }
+      userBubble = null;
+      scrollChat();
+    }
   } else if (ev.type === "assistant_done") {
-    log("ai: " + ev.text);
+    if (ev.text) {
+      lastReply = ev.text;
+      addBubble("ai", ev.text, false);
+    }
   } else if (ev.type === "interrupted") {
     stopPlayback();
-    log("(interrupted)");
+    addBubble("ai", "(interrupted)", false);
   } else if (ev.type === "turn_end") {
     const m = ev.metrics;
-    if (m && m.ttfa_ms != null) {
-      $("latency").textContent =
-        "TTFA " + fmt(m.ttfa_ms) +
-        " · endpoint " + fmt(m.endpoint_wait_ms) +
-        " · STT final " + fmt(m.stt_finalize_ms) +
-        " · LLM TTFT " + fmt(m.llm_ttft_ms) +
-        " · TTS TTFB " + fmt(m.tts_ttfb_ms) +
-        " · total " + fmt(m.total_ms);
-    }
+    if (!m) return;
+    if (m.speculative) specStarted += 1;
+    showMetrics(m);
   } else if (ev.type === "error") {
-    log("error: " + ev.message);
+    setError(ev.message || "Pipeline error");
   }
+}
+
+function toneClass(ms) {
+  if (ms == null) return "";
+  if (ms < 500) return "good";
+  if (ms < 800) return "warn";
+  return "bad";
+}
+
+function showMetrics(m) {
+  if (m.error) { setError(m.error); return; }
+  $("sEndpoint").textContent = fmt(m.endpoint_wait_ms);
+  $("sStt").textContent = fmt(m.speech_to_final_ms);
+  $("sLlm").textContent = fmt(m.llm_ttft_ms);
+  $("sTts").textContent = fmt(m.tts_ttfb_ms);
+  const el = $("ttfa");
+  if (m.ttfa_ms != null && !m.interrupted) {
+    el.textContent = fmt(m.ttfa_ms);
+    el.className = "ttfa-value " + toneClass(m.ttfa_ms);
+    ttfas.push(m.ttfa_ms);
+    const sorted = ttfas.slice().sort((a, b) => a - b);
+    const p50 = sorted[Math.floor(sorted.length / 2)];
+    $("cP50").textContent = "p50: " + fmt(p50) + " (" + ttfas.length + ")";
+    let sub = "End of your speech to the agent's first word.";
+    if (m.speculative) sub += m.speculative_accepted ? " Speculated: yes, accepted." : " Speculated: yes, not accepted.";
+    else sub += " Speculation: off for this turn.";
+    $("ttfaSub").textContent = sub;
+  } else if (m.interrupted) {
+    $("ttfaSub").textContent = "Turn interrupted before first audio.";
+  } else {
+    $("ttfaSub").textContent = "No audio was produced for this turn.";
+  }
+  if (run) refreshModeLabel();
 }
 
 async function stop() {
@@ -180,7 +418,7 @@ async function stop() {
   ws = null;
   if (sock) { try { sock.close(); } catch (_) {} }
   stopPlayback();
-  setStatus("idle");
+  if (modeBase) setStatusTo(modeBase);
 }
 
 $("start").onclick = start;
@@ -189,6 +427,7 @@ $("barge").onclick = () => {
   stopPlayback();
   if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "interrupt" }));
 };
+loadInfo();
 </script>
 </body>
 </html>
