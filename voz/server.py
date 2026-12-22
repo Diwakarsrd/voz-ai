@@ -12,6 +12,7 @@ Run: python -m voz.server   (listens on 127.0.0.1:8765)
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -105,6 +106,20 @@ def create_app() -> FastAPI:
 
         pipeline = VoicePipeline(cfg, stt=stt, llm=llm, tts=tts, on_event=send_event)
         await pipeline.start()
+
+        async def warm(path: tuple[Any, ...]) -> None:
+            # Open keep-alive connections before the first turn, so turn 1 does
+            # not pay DNS + TCP + TLS setup to the LLM and TTS providers.
+            for p in path:
+                fn = getattr(p, "warmup", None)
+                if fn is None:
+                    continue
+                try:
+                    await fn()
+                except Exception:
+                    pass
+
+        warm_task = asyncio.create_task(warm((llm, tts)), name="voz-warm")
         try:
             while True:
                 msg = await ws.receive()
@@ -132,6 +147,9 @@ def create_app() -> FastAPI:
         except Exception:
             pass
         finally:
+            if not warm_task.done():
+                warm_task.cancel()
+            await asyncio.gather(warm_task, return_exceptions=True)
             try:
                 await pipeline.close()
             except Exception:

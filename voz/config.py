@@ -40,8 +40,10 @@ class PipelineConfig:
     allow_interrupt: bool = True    # user speech cancels the active reply
     max_history_turns: int = 8
     system_prompt: str = (
-        "You are a helpful voice assistant. Reply in one or two short sentences. "
-        "Use plain spoken language."
+        "You are VOZ, a low-latency voice assistant demo. Answer in one or two short "
+        "sentences. Use plain spoken language. If asked what Ultra is, explain that "
+        "Ultra is VOZ's fastest preset: it streams clause chunks, runs TTS in "
+        "parallel, and speculates on partial transcripts."
     )
 
     def replace(self, **kwargs) -> "PipelineConfig":

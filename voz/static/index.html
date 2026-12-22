@@ -621,15 +621,19 @@ function handleEvent(ev) {
   } else if (ev.type === "interrupted") {
     stopPlayback();
     activeTurn = false;
-    if (aiBubble) {
+    if (aiBubble && (aiBubble.body.textContent || "").trim()) {
       aiBubble.el.classList.remove("streaming");
       aiBubble.el.classList.add("cut");
-      aiBubble.body.textContent = (aiBubble.body.textContent || "").trim() + " (interrupted)";
+      aiBubble.body.textContent = aiBubble.body.textContent.trim() + " (interrupted)";
       scrollChat();
-      aiBubble = null;
-    } else {
-      addBubble("ai", "(interrupted)", false).el.classList.add("cut");
+    } else if (aiBubble) {
+      aiBubble.el.remove();
     }
+    aiBubble = null;
+    if (userBubble && !(userBubble.body.textContent || "").trim()) {
+      userBubble.el.remove();
+    }
+    userBubble = null;
     setState(micOn ? "listening" : "idle");
   } else if (ev.type === "turn_end") {
     activeTurn = false;
