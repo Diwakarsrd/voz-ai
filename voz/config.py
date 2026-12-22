@@ -18,7 +18,7 @@ class PipelineConfig:
     vad_energy_margin_db: float = 9.0
     vad_absolute_floor_db: float = -45.0
     vad_onset_ms: int = 60          # voiced time that confirms speech start
-    vad_min_silence_ms: int = 280   # silence that marks end of turn
+    vad_min_silence_ms: int = 200   # silence that marks end of turn
     vad_pre_roll_ms: int = 100      # audio kept before speech onset for STT
 
     # --- Clause / sentence chunking --------------------------------------
